@@ -341,7 +341,7 @@ server <- function(input, output, session) {
     if (nrow(df) == 0 || all(is.na(df[[coluna_y]]))) {
       return(plot_ly() %>% layout(title = list(text = "Sem dados para esta combinação", font = list(size = 11))))
     }
-    plot_ly(data = df, x = ~ano, y = ~get(coluna_y), type = 'scatter', mode = 'lines', line = list(color = cor_linha, width = 3)) %>%
+    plot_ly(data = df, x = ~ano, y = ~get(coluna_y), type = 'scatter', mode = 'lines+markers', line = list(color = cor_linha, width = 3),marker = list(color = cor_linha, size = 7)) %>%
       layout(xaxis = list(title = "", tickmode = "linear", dtick = 1, tickformat = "d", automargin = TRUE), yaxis = list(title = ""), margin = list(l = 10, r = 10, b = 10, t = 5))
   }
   output$grafico_rendimento <- renderPlotly({ criar_grafico_linha(df_temporal(), "Rendimento", "#1F4E79") })
