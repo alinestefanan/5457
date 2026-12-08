@@ -9,24 +9,36 @@ library(plotly)
 library(googledrive)
 library(dplyr)
 library(ggplot2)
-# ==============================================================================
-# 1. Carregamento e Preparação dos Dados
-# ==============================================================================
 
-# Carrega a malha municipal do Rio Grande do Sul
+
+# carregando a malha municipal do Rio Grande do Sul
 geo_rs <- read_municipality(code_muni = "RS", year = 2020, showProgress = FALSE) %>%
   st_transform(crs = 4326) %>%
   mutate(code_muni = as.character(code_muni)) # Garante tipo caractere para o join
 
-# Desativar autenticação se o link for público
+# desativar autenticação se o link for público
 drive_deauth() 
 
-# Baixar e ler diretamente usando o link original de compartilhamento
+
 dados <- read.csv(drive_download(as_id("https://drive.google.com/file/d/1pCYmcrxdNKQvpQSWl8wFZF6SjOPwjVQ1/view?usp=sharing"), overwrite = TRUE)$local_path)
 dados_caf26 <- read.csv(drive_download(as_id("https://drive.google.com/file/d/1lMmPsm6Va8ZrsQeIo57F3WIZeWKpKPzV/view?usp=sharing"), overwrite = TRUE)$local_path)
+dados_cad <- read.csv(drive_download(as_id("https://drive.google.com/file/d/11a5vuefoml4FQpYaS3Ih_MMhqY6nWxFj/view?usp=sharing"), overwrite = TRUE)$local_path, check.names = FALSE, encoding="latin1")
+dados_cad_rs <- read.csv(drive_download(as_id("https://drive.google.com/file/d/12hHXgRaz9rk8d84Y-OAkJeojtmbxZ36s/view?usp=sharing"), overwrite = TRUE)$local_path, check.names = FALSE, encoding="latin1")
+
+colnames(dados_cad_rs)<-colnames(dados_cad)
+dados_cad<-rbind(dados_cad,dados_cad_rs)
+v<-dados_cad[,6:12]
+for (i in 1:7){
+  v[which(v[,i]=="-"),i]<-NA
+}
+dados_cad[,6:12]<-v
+dados_cad <- dados_cad |>
+  mutate(across(c(IVCAD, NC,DPI,DCA,TQA,DR,CH), ~ as.numeric(gsub(",", ".", .x))))
+
 dados_demo <- read.csv(drive_download(as_id("https://drive.google.com/file/d/1xE9QcmrDoyCvTDOxJG-O93cooZL7MFJr/view?usp=sharing"), overwrite = TRUE)$local_path)
 dados_idese <- read.csv(drive_download(as_id("https://drive.google.com/file/d/1dMcKOXGFktoGEIlhUJaA7Br8DtRWDEEe/view?usp=sharing"), overwrite = TRUE)$local_path,encoding = "latin1")
 dados_estab <- read.csv(drive_download(as_id("https://drive.google.com/file/d/1x2HHHr82AH-IwrTR0nrMFYAL-RfsbVgs/view?usp=sharing"), overwrite = TRUE)$local_path)
+
 dados_estab<-dados_estab[which(dados_estab$Tipologia=="Agricultura familiar - não"| dados_estab$Tipologia=="Agricultura familiar - sim"),]
 atividades<-sort(unique(dados_estab$Grupos.de.atividade.econômica))
 
@@ -34,7 +46,6 @@ mapeamento_unidades <- dados %>%
   distinct(Produto.Agrícola, Variável, Unidade.de.Medida) %>%
   rename(cultura = Produto.Agrícola)
 
-# Tratamento principal do Dataset Agrícola
 dados_agricolas <- dados %>%
   mutate(Código.do.Município = as.character(Código.do.Município)) %>%
   pivot_wider(
@@ -54,7 +65,6 @@ dados_agricolas <- dados %>%
     Valor_Prod = `Valor da produção`
   )
 
-# Ajuste nos dados do CAF 
 dados_caf_limpo <- dados_caf26 %>%
   mutate(IBGE = as.character(IBGE)) %>%
   rename(
@@ -62,7 +72,6 @@ dados_caf_limpo <- dados_caf26 %>%
     name_muni = MUNICÍPIO
   )
 
-# Ajuste nos dados demográficos 
 dados_demo_limpo <- dados_demo %>%
   mutate(Código.do.Município = as.character(Código.do.Município)) %>%
   rename(
@@ -74,7 +83,6 @@ colnames(dados_demo_limpo)[12]<-"Valores"
 dados_demo_limpo$Valor[which(dados_demo_limpo$Sexo=="Homens")]<--dados_demo_limpo$Valor[which(dados_demo_limpo$Sexo=="Homens")]
 ordem<-rev(unique(dados_demo_limpo$Grupo.de.Idade))
 
-#Ajuste nos dados de estabelecimentos
 dados_estab_limpo<-dados_estab %>%
   mutate(Município..Código. = as.character(Município..Código.)) %>%
   rename(
@@ -82,13 +90,29 @@ dados_estab_limpo<-dados_estab %>%
     name_muni = Município
   )
 
-# Listas para a UI
+dados_cad_limpo <- dados_cad %>%
+  mutate(`Cód. IBGE`   = as.character(`Cód. IBGE`)) %>%
+  rename(
+    code_muni = `Cód. IBGE`,
+    name_muni = Município
+  )
+cores_cad <- c("#e67e22", "#f1c40f", "#117a65", "#6c3483", "#24527a", "#b01e56")
+angulos_cad <- c(90, 30, 330, 270, 210, 150)
+dimensao_cad = c(
+  "Necessidade<br>de cuidados",
+  "Desenvolvimento<br>na Primeira<br>Infância",
+  "Desenvolvimento<br>de Crianças e<br>Adolescentes",
+  "Trabalho e<br>Qualificação<br>de Adultos",
+  "Disponibilidade<br>de Recursos",
+  "Condições<br>Habitacionais"
+)
+
 culturas_disponiveis <- sort(unique(dados_agricolas$cultura))
 cidades_disponiveis <- sort(unique(dados_agricolas$name_muni))
 anos_disponiveis <- sort(unique(dados_agricolas$ano))
 
 # ==============================================================================
-# 2. Interface do Usuário (UI)
+# Interface do Usuário (UI)
 # ==============================================================================
 ui <- page_sidebar(
   title = "Painel Agrícola do Rio Grande do Sul",
@@ -100,14 +124,14 @@ ui <- page_sidebar(
       inputId = "cultura_selecionada", 
       label = "Escolha a cultura:", 
       choices = culturas_disponiveis, 
-      selected = culturas_disponiveis[1] # <-- Faltava o [1]
+      selected = culturas_disponiveis[1] 
     ),
     hr(),
     selectInput(
       inputId = "cidade_selecionada", 
       label = "Escolha a cidade ou selecione no mapa:", 
       choices = cidades_disponiveis, 
-      selected = cidades_disponiveis[1]   # <-- Faltava o [1]
+      selected = cidades_disponiveis[1]   
     ),
     actionButton("reset_zoom", "Ver Estado Inteiro", class = "btn-outline-secondary btn-sm w-100"),
     hr(),
@@ -115,6 +139,7 @@ ui <- page_sidebar(
     markdown("*Culturas - Tabela 5457 PAM IBGE;*"),
     markdown("*População - Tabela 10089 Censo Demográfico IBGE 2022;*"),
     markdown("*CAF - MDA setembro 2026;*"),
+    markdown("*CAD Único - MDS outubro 2026;*"),
     markdown("*Idese (Revisão 2026) - Departamento de Economia e Estatística RS outubro 2026;*"),
     markdown("*Estabelecimentos agropecuários - Tabela 6754 Censo Agropecuário IBGE 2017.*"),
     hr(),
@@ -151,7 +176,8 @@ ui <- page_sidebar(
       card(class = "flex-fill", card_header(textOutput("titulo_area")), plotlyOutput("grafico_area", height = "100%")),
       card(class = "flex-fill", card_header(textOutput("titulo_producao")), plotlyOutput("grafico_producao", height = "100%")),
       card(class = "flex-fill", card_header(textOutput("titulo_valor")), plotlyOutput("grafico_valor", height = "100%")),
-      card(class = "flex-fill", card_header(textOutput("titulo_caf")), plotlyOutput("plot_barras", height = "100%"))
+      card(class = "flex-fill", card_header(textOutput("titulo_caf")), plotlyOutput("plot_barras", height = "100%")),
+      card(class = "flex-fill", card_header(textOutput("titulo_cad")), plotlyOutput("grafico_ivcad", height = "400px"))#100%"))
     ),
     
     # 3º ELEMENTO (12 colunas - Linha de baixo inteira)
@@ -164,7 +190,7 @@ ui <- page_sidebar(
 )
 
 # ==============================================================================
-# 3. Lógica do Servidor (Server)
+# Lógica do Servidor (Server)
 # ==============================================================================
 server <- function(input, output, session) {
   
@@ -201,7 +227,6 @@ server <- function(input, output, session) {
       )
   })
   
-  # GATILHO 1: Clique no mapa
   observeEvent(input$mapa_rs_shape_click, {
     id_clicado <- input$mapa_rs_shape_click$id 
     if (!is.null(id_clicado)) {
@@ -214,7 +239,6 @@ server <- function(input, output, session) {
     }
   })
   
-  # GATILHO 2: Seleção no dropdown de busca de cidades
   observeEvent(input$cidade_selecionada, {
     req(input$cidade_selecionada)
     
@@ -239,7 +263,6 @@ server <- function(input, output, session) {
     }
   })
   
-  # Botão de Reset do Zoom
   observeEvent(input$reset_zoom, {
     bbox_rs <- st_bbox(geo_rs)
     leafletProxy("mapa_rs") %>%
@@ -249,7 +272,6 @@ server <- function(input, output, session) {
       )
   })
   
-  # Renderização do Mapa Leaflet Base
   output$mapa_rs <- renderLeaflet({
     bbox_rs <- st_bbox(geo_rs)
     leaflet() %>%
@@ -260,7 +282,6 @@ server <- function(input, output, session) {
       )
   })
   
-  # Atualização dinâmica das camadas e cores do mapa coroplético
   observeEvent({
     mapa_data()
     cidade_ativa()
@@ -302,7 +323,7 @@ server <- function(input, output, session) {
         label = labels_seguros,
         labelOptions = labelOptions(style = list("font-weight" = "normal", padding = "3px 8px"), textsize = "13px", direction = "auto")
       ) %>%
-      addLegend(pal = pal, values = valores_reais, opacity = 0.85, title = paste0("Produção - ", input$cultura_selecionada), position = "bottomright", labFormat = labelFormat(big.mark = ""))
+      addLegend(pal = pal, values = valores_reais, opacity = 0.85, title = paste0("Produção - ", input$cultura_selecionada), position = "bottomright", labFormat = labelFormat(big.mark = "."))#verificar
   }, ignoreInit = FALSE)
   
   nome_cidade_ativa <- reactive({
@@ -330,6 +351,7 @@ server <- function(input, output, session) {
   output$titulo_demo        <- renderText({ paste0(nome_cidade_ativa(), " - População residente no meio rural") })
   output$titulo_estab        <- renderText({ paste0(nome_cidade_ativa(), " - Distribuição de Estabelecimentos Agropecuários") })
   output$titulo_idese        <- renderText({ paste0(nome_cidade_ativa(), " - Idese (Revisão 2026) referente ao período de 2022 a 2024") })
+  output$titulo_cad        <- renderText({ paste0(nome_cidade_ativa(), " - Índice de Vulnerabilidade das Famílias do Cadastro Único (IVCAD) no meio rural") })
   
   df_temporal <- reactive({
     req(cidade_ativa())
@@ -348,9 +370,7 @@ server <- function(input, output, session) {
   output$grafico_area       <- renderPlotly({ criar_grafico_linha(df_temporal(), "Area", "#1F4E79") })
   output$grafico_producao   <- renderPlotly({ criar_grafico_linha(df_temporal(), "Producao", "#1F4E79") })
   output$grafico_valor      <- renderPlotly({ criar_grafico_linha(df_temporal(), "Valor_Prod", "#1F4E79") })
-
-  #dados CAF filtrados reativamente da base limpa (formato longo)
-
+    
   dados_filtrados <- reactive({
     req(cidade_ativa())
     dados_caf_limpo %>%
@@ -370,7 +390,7 @@ server <- function(input, output, session) {
       y = ~factor(Caracterização.da.UFPA),
       type = "bar",
       orientation = "h",
-      text = ~Quantidade,
+      text = ~format(Quantidade, big.mark = "."),
       textposition = "outside",
       marker = list(color = "#1F4E79")
     ) %>%
@@ -380,7 +400,7 @@ server <- function(input, output, session) {
         margin = list(t = 40, l = 180, r = 60, b = 40)
       )
   })
-
+  
   dados_longo <- reactive({
     req(cidade_ativa())
     dados_demo_limpo %>%
@@ -390,8 +410,7 @@ server <- function(input, output, session) {
   output$piramide_plot <- renderPlotly({
     df_plot <- dados_longo()
     req(nrow(df_plot) > 0)
-
-    # 1. Calcula o total absoluto por Sexo e cria a coluna da legenda
+    
     df_plot <- df_plot %>%
       group_by(Sexo) %>%
       mutate(
@@ -401,14 +420,13 @@ server <- function(input, output, session) {
         )
       ) %>%
       ungroup()
-
-    # 2. Mapeia as cores fixas aos novos rótulos dinâmicos
+    
     rotulos_unicos <- unique(df_plot$sexo_legenda)
     cores_piramide <- setNames(
       ifelse(grepl("^Homens", rotulos_unicos), "aquamarine3", "#ff7f50"),#"#00ced1", "#ff7f50"),
       rotulos_unicos
     )
-
+    
     gg <- ggplot(
       df_plot,
       aes(
@@ -418,13 +436,12 @@ server <- function(input, output, session) {
         text = paste(
           "Faixa Etária:", Grupo.de.Idade,
           "<br>Gênero:", Sexo,
-          "<br>Quantidade:", Valores
+          "<br>Quantidade:", format(Valores, big.mark = ".")#verificar
         )
       )
     ) +
       geom_bar(stat = "identity", width = 0.7) +
       coord_flip() +
-      # Formata os números absolutos no eixo com ponto de milhar
       scale_y_continuous(
         labels = function(x) format(abs(x), big.mark = ".", decimal.mark = ",", scientific = FALSE)
       ) +
@@ -439,7 +456,7 @@ server <- function(input, output, session) {
         panel.grid.minor = element_blank(),
         legend.position = "bottom"
       )
-
+    
     ggplotly(gg, tooltip = "text") %>%
       layout(
         legend = list(
@@ -450,19 +467,17 @@ server <- function(input, output, session) {
         )
       )
   })
-
+  
   criar_painel_idese <- function(df, titulo_painel, mostrar_legenda = TRUE) {
     df_blocos <- df %>% filter(Categoria_Variavel %in% c("Bloco_Educacao", "Bloco_Saude", "Bloco_Renda"))
     df_geral  <- df %>% filter(Categoria_Variavel == "Idese")
     
-    # Nomes das cores batendo exatamente com Categoria_Variavel
     cores_blocos <- c(
       "Bloco_Educacao" = "#4e79a7",
       "Bloco_Saude"    = "#59a14f",
       "Bloco_Renda"    = "#f28e2b"
     )
     
-    # Nomes bonitos para exibir na legenda e no balão
     nomes_bonitos <- c(
       "Bloco_Educacao" = "Educação",
       "Bloco_Saude"    = "Saúde",
@@ -471,8 +486,7 @@ server <- function(input, output, session) {
     
     p <- plot_ly()
     
-    # Adiciona as colunas para cada bloco
-    for (bloco in c("Bloco_Educacao", "Bloco_Saude", "Bloco_Renda")) {
+   for (bloco in c("Bloco_Educacao", "Bloco_Saude", "Bloco_Renda")) {
       dados_b <- df_blocos %>% filter(Categoria_Variavel == bloco)
       nome_exibicao <- nomes_bonitos[[bloco]]
       
@@ -492,50 +506,47 @@ server <- function(input, output, session) {
       )
     }
     
-    # Adiciona a linha para o Idese Geral
-    p <- p %>% add_trace(
-      data = df_geral,
-      x = ~factor(Ano),
-      y = ~VALOR,
-      type = "scatter",
-      mode = "lines+markers",
-      name = "Idese Geral",
-      legendgroup = "Idese Geral",
-      showlegend = mostrar_legenda,
-      line = list(color = "#111111", width = 3),
-      marker = list(color = "#111111", size = 8),
-      hovertemplate = paste0(
-        "<b>", titulo_painel, "</b><br>",
-        "Ano: %{x}<br>",
-        "Idese Geral: <b>%{y:.3f}</b><extra></extra>"
-      )
-    )
-    
-    p %>% layout(
-      barmode = "group",
-      yaxis = list(
-        title = "Índice (0 a 1)",
-        range = c(0, 1.05),
-        tickformat = ".2f"
-      ),
-      xaxis = list(title = ""),
-      annotations = list(
-        list(
-          x = 0.5, y = 1.06,
-          text = paste0("<b>", titulo_painel, "</b>"),
-          xref = "paper", yref = "paper",
-          xanchor = "center", yanchor = "bottom",
-          showarrow = FALSE,
-          font = list(size = 14)
+    p <- p %>%
+      add_trace(
+        data = df_geral,
+        x = ~factor(Ano),
+        y = ~VALOR,
+        type = "scatter",
+        mode = "lines+markers",
+        name = "Idese Geral",
+        legendgroup = "Idese Geral",
+        showlegend = mostrar_legenda,
+        line = list(color = "#111111", width = 3),
+        marker = list(color = "#111111", size = 8),
+        hovertemplate = paste0(
+          "<b>", titulo_painel, "</b><br>",
+          "Ano: %{x}<br>",
+          "Idese Geral: <b>%{y:.3f}</b><extra></extra>"
         )
+      ) %>%
+      layout(separators = ",.")
+    
+    p <- p %>%
+      layout(
+        separators = ",.",
+        legend = list(
+          orientation = "h",
+          x = 0.5,
+          xanchor = "center",
+          y = -0.15
+        ),
+        yaxis = list(
+              title = "Índice (0 a 1)",
+              range = c(0, 1.05),
+              tickformat = ".2f"
+            ),
+            xaxis = list(title = "")
       )
-    )
   }
   
   output$grafico_idese <- renderPlotly({
     req(cidade_ativa())
     
-    # Limpa colunas sem nome e padroniza nomes e tipo numérico da coluna VALOR
     df_limpo <- dados_idese[, !is.na(names(dados_idese)) & names(dados_idese) != ""] %>%
       rename(
         code_muni = COD,
@@ -546,11 +557,9 @@ server <- function(input, output, session) {
         VALOR = suppressWarnings(as.numeric(gsub(",", ".", as.character(VALOR))))
       )
     
-    # Filtra dados do município selecionado
-    df_muni <- df_limpo %>%
+   df_muni <- df_limpo %>%
       filter(code_muni == as.character(cidade_ativa()))
     
-    # Filtra dados do RS (verifique se na sua tabela o RS tem COD == "43" ou NOME == "Rio Grande do Sul")
     df_rs <- df_limpo %>%
       filter(code_muni == "43" | name_muni == "Rio Grande do Sul")
     
@@ -558,8 +567,7 @@ server <- function(input, output, session) {
       need(nrow(df_muni) > 0, "Dados do Idese não disponíveis para este município.")
     )
     
-    # Extrai o texto do nome do município para o título do painel
-    titulo_muni <- unique(df_muni$name_muni)[1]
+   titulo_muni <- unique(df_muni$name_muni)[1]
     
     p_muni <- criar_painel_idese(df_muni, titulo_painel = titulo_muni, mostrar_legenda = TRUE)
     p_rs   <- criar_painel_idese(df_rs,   titulo_painel = "Rio Grande do Sul", mostrar_legenda = FALSE)
@@ -572,7 +580,6 @@ server <- function(input, output, session) {
     ) %>%
       layout(
         barmode = "group",
-        # Aumenta a margem inferior para caber a legenda com folga
         margin = list(t = 50, b = 90, l = 55, r = 15),
         legend = list(
           orientation = "h",
@@ -605,7 +612,6 @@ server <- function(input, output, session) {
       need(nrow(dadosE_filtrados) > 0, "Nenhum dado encontrado para este município.")
     )
     
-    # 1. Calcula totais por Tipologia (títulos das facetas)
     totais_tipologia <- dadosE_filtrados %>%
       group_by(Tipologia) %>%
       summarise(Total = sum(Valor, na.rm = TRUE), .groups = "drop") %>%
@@ -617,7 +623,6 @@ server <- function(input, output, session) {
       )
     novos_titulos <- setNames(totais_tipologia$rotulo_faceta, totais_tipologia$Tipologia)
     
-    # 2. Cria uma coluna própria para a legenda já contendo o total
     dadosE_filtrados <- dadosE_filtrados %>%
       group_by(Grupos.de.atividade.econômica) %>%
       mutate(
@@ -694,13 +699,206 @@ server <- function(input, output, session) {
     fig
   })
   
+  output$grafico_ivcad <- renderPlotly({
+    req(cidade_ativa())
+    dados_cad_limpo %>% filter(grepl("<", Famílias) | is.na(Famílias)) %>% select(name_muni, Famílias, Pessoas)
+    
+    dados_mun <- dados_cad_limpo %>% 
+      filter(code_muni == cidade_ativa())
+    
+    nome_mun <- dados_mun %>% 
+      pull(name_muni) %>% 
+      first()
+    
+    if (is.na(nome_mun) || length(nome_mun) == 0) {
+      nome_mun <- cidade_ativa()
+    }
+    
+    raw_fam <- if (nrow(dados_mun) > 0) dados_mun %>% pull(Famílias) %>% first() else NA
+    raw_pes <- if (nrow(dados_mun) > 0) dados_mun %>% pull(Pessoas) %>% first() else NA
+    
+    qtd_familias <- raw_fam#formatar_cadastro(raw_fam)
+    qtd_pessoas  <- raw_pes#formatar_cadastro(raw_pes)
+    
+    linhas_texto <- c()
+    if (!is.na(qtd_familias)) {
+      linhas_texto <- c(linhas_texto, paste0("<b>", qtd_familias, "</b> famílias Cadastro Único"))
+    }
+    if (!is.na(qtd_pessoas)) {
+      linhas_texto <- c(linhas_texto, paste0("<b>", qtd_pessoas, "</b> pessoas Cadastro Único"))
+    }
+    
+    texto_lateral <- paste(linhas_texto, collapse = "<br><br>")
+    
+    anotacao_esquerda <- list(
+      x = 0,
+      y = 0.5,
+      xref = "paper",
+      yref = "paper",
+      xanchor = "left",
+      yanchor = "middle",
+      align = "left",
+      showarrow = FALSE,
+      text = texto_lateral,
+      font = list(size = 14, color = "#2c3e50")
+    )
+    
+    val_mun <- if (nrow(dados_mun) > 0) {
+      dados_mun %>% select(NC, DPI, DCA, TQA, DR, CH) %>% as.numeric()
+    } else {
+      numeric(0)
+    }
+    
+    if (length(val_mun) == 0 || all(is.na(val_mun))) {
+      return(
+        plotly_empty(type = "scatter", mode = "text") %>%
+          plotly::layout(
+            xaxis = list(range = c(0, 1), visible = FALSE),
+            yaxis = list(range = c(0, 1), visible = FALSE),
+            annotations = list(
+              anotacao_esquerda,
+              list(
+                x = 0.575,
+                y = 0.5,
+                xref = "paper",
+                yref = "paper",
+                xanchor = "center",
+                yanchor = "middle",
+                showarrow = FALSE,
+                text = paste0("<b>IVCAD não informado para o <br> município ", nome_mun, "</b>"),
+                font = list(size = 15, color = "#7f8c8d")
+              )
+            ),
+            margin = list(t = 60, b = 60, l = 40, r = 80)
+          )
+      )
+    }
+    
+     val_est <- dados_cad_limpo %>% 
+      filter(code_muni == "43" | name_muni == "RIO GRANDE DO SUL") %>% 
+      select(NC, DPI, DCA, TQA, DR, CH) %>% 
+      as.numeric()
+    
+    ivcad_mun <- dados_mun %>% pull(IVCAD) %>% first() 
+    ivcad_est <- dados_cad_limpo %>% 
+      filter(code_muni == "43" | name_muni == "RIO GRANDE DO SUL") %>% 
+      pull(IVCAD) %>% first() 
+    
+    lista_est_r <- c()
+    lista_est_theta <- c()
+    lista_est_texto <- c()
+    
+    for (i in seq_along(angulos_cad)) {
+      arco_theta <- seq(angulos_cad[i] - 28, angulos_cad[i] + 28, length.out = 20)
+      lista_est_r <- c(lista_est_r, rep(val_est[i], 20), NA)
+      lista_est_theta <- c(lista_est_theta, arco_theta, NA)
+      lista_est_texto <- c(
+        lista_est_texto,
+       # rep(paste0(gsub("<br>", " ", dimensao_cad[i]), "<br>Estadual: ", val_est[i]), 20),
+        rep(paste0(gsub("<br>", " ", dimensao_cad[i]), "<br>Estadual: ", format(val_est[i], decimal.mark = ",")), 20),
+        NA
+      )
+    }
+    
+    plot_ly() %>%
+      add_trace(
+        type = "barpolar",
+        r = val_mun,
+        theta = angulos_cad,
+        width = rep(58, 6),
+        name = "Municipal",
+        marker = list(
+          color = c(
+            "rgba(230, 126, 34, 0.75)",
+            "rgba(241, 196, 15, 0.75)",
+            "rgba(17, 122, 101, 0.75)",
+            "rgba(108, 52, 131, 0.75)",
+            "rgba(36, 82, 122, 0.75)",
+            "rgba(176, 30, 86, 0.75)"
+          ),
+          line = list(color = cores_cad, width = 1.5)
+        ),
+        text = paste0(
+          "<b>", gsub("<br>", " ", dimensao_cad), "</b><br>",
+          "Municipal: ", format(val_mun, decimal.mark = ","), "<br>",
+          "Estadual: ", format(val_est, decimal.mark = ",")
+        ),
+        hoverinfo = "text"
+      ) %>%
+      add_trace(
+        type = "barpolar",
+        r = rep(1, 6),
+        theta = angulos_cad,
+        width = rep(58, 6),
+        marker = list(
+          color = "rgba(0, 0, 0, 0)",
+          line = list(color = cores_cad, width = 2)
+        ),
+        hoverinfo = "skip",
+        showlegend = FALSE
+      ) %>%
+      add_trace(
+        type = "scatterpolar",
+        mode = "lines",
+        r = lista_est_r,
+        theta = lista_est_theta,
+        name = "Referência Estadual",
+        line = list(color = "#2c3e50", width = 3, dash = "dash"),
+        text = lista_est_texto,
+        hoverinfo = "text"
+      ) %>%
+      add_trace(
+        type = "scatter",
+        mode = "text",
+        x = 0.575, # Centralizado no domínio x = c(0.15, 1)
+        y = 0.5,
+        xaxis = "x",
+        yaxis = "y",
+        text = paste0("<b>IVCAD</b><br><span style='font-size: 16px;'>", format(ivcad_mun, decimal.mark = ","), "</span>"),
+        textfont = list(size = 18, color = "#1a1a1a"),
+        hovertext = paste0(
+          "<b>IVCAD Geral</b><br>",
+          "Municipal: ", format(ivcad_mun, decimal.mark = ","), "<br>",
+          "Estadual: ", format(ivcad_est, decimal.mark = ",")
+        ),
+        hoverinfo = "text"
+      ) %>%
+      plotly::layout(
+        showlegend = FALSE,
+        barmode = "overlay",
+        xaxis = list(range = c(0, 1), visible = FALSE, fixedrange = TRUE),
+        yaxis = list(range = c(0, 1), visible = FALSE, fixedrange = TRUE),
+        polar = list(
+          domain = list(x = c(0.15, 1), y = c(0, 1)),
+          hole = 0.3,
+          radialaxis = list(
+            range = c(0, 1),
+            visible = TRUE,
+            showticklabels = FALSE,
+            ticks = "",
+            gridcolor = "#ecf0f1"
+          ),
+          angularaxis = list(
+            tickmode = "array",
+            tickvals = angulos_cad,
+            ticktext = paste0("<b>", dimensao_cad, "</b>"),
+            tickfont = list(size = 13, color = "#2c3e50"),
+            direction = "clockwise",
+            rotation = 0,
+            gridcolor = "transparent"
+          )
+        ),
+        annotations = list(anotacao_esquerda),
+        margin = list(t = 60, b = 60, l = 40, r = 80)
+      )
+  })
   
 }
 
 #==============================================================================
 
 
-#4. Inicialização do Aplicativo
+Inicialização do Aplicativo
 
 
 #==============================================================================
