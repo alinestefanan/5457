@@ -9,22 +9,31 @@ library(plotly)
 library(googledrive)
 library(dplyr)
 library(ggplot2)
+# ==============================================================================
+# 1. Carregamento e Preparação dos Dados
+# ==============================================================================
 
-
-# carregando a malha municipal do Rio Grande do Sul
+# Carrega a malha municipal do Rio Grande do Sul
 geo_rs <- read_municipality(code_muni = "RS", year = 2020, showProgress = FALSE) %>%
   st_transform(crs = 4326) %>%
   mutate(code_muni = as.character(code_muni)) # Garante tipo caractere para o join
 
-# desativar autenticação se o link for público
+# Desativar autenticação se o link for público
 drive_deauth() 
 
-
+# Baixar e ler diretamente usando o link original de compartilhamento
 dados <- read.csv(drive_download(as_id("https://drive.google.com/file/d/1pCYmcrxdNKQvpQSWl8wFZF6SjOPwjVQ1/view?usp=sharing"), overwrite = TRUE)$local_path)
+
+# Carrega o dataframe mantendo check.names como FALSE
+#dados_caf26 <- read.csv("CAF26-esregs.csv", header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
 dados_caf26 <- read.csv(drive_download(as_id("https://drive.google.com/file/d/1lMmPsm6Va8ZrsQeIo57F3WIZeWKpKPzV/view?usp=sharing"), overwrite = TRUE)$local_path)
+
 dados_cad <- read.csv(drive_download(as_id("https://drive.google.com/file/d/11a5vuefoml4FQpYaS3Ih_MMhqY6nWxFj/view?usp=sharing"), overwrite = TRUE)$local_path, check.names = FALSE, encoding="latin1")
+
 dados_cad_rs <- read.csv(drive_download(as_id("https://drive.google.com/file/d/12hHXgRaz9rk8d84Y-OAkJeojtmbxZ36s/view?usp=sharing"), overwrite = TRUE)$local_path, check.names = FALSE, encoding="latin1")
 
+# dados_cad <- read.csv("cad-unico.csv", header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE, encoding="latin1")
+# dados_cad_rs <- read.csv("cad-unico-rs.csv", header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE, encoding="latin1")
 colnames(dados_cad_rs)<-colnames(dados_cad)
 dados_cad<-rbind(dados_cad,dados_cad_rs)
 v<-dados_cad[,6:12]
@@ -35,10 +44,14 @@ dados_cad[,6:12]<-v
 dados_cad <- dados_cad |>
   mutate(across(c(IVCAD, NC,DPI,DCA,TQA,DR,CH), ~ as.numeric(gsub(",", ".", .x))))
 
+#dados_demo <- read.csv("tabela10089-esregs.csv", header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
 dados_demo <- read.csv(drive_download(as_id("https://drive.google.com/file/d/1xE9QcmrDoyCvTDOxJG-O93cooZL7MFJr/view?usp=sharing"), overwrite = TRUE)$local_path)
-dados_idese <- read.csv(drive_download(as_id("https://drive.google.com/file/d/1dMcKOXGFktoGEIlhUJaA7Br8DtRWDEEe/view?usp=sharing"), overwrite = TRUE)$local_path,encoding = "latin1")
-dados_estab <- read.csv(drive_download(as_id("https://drive.google.com/file/d/1x2HHHr82AH-IwrTR0nrMFYAL-RfsbVgs/view?usp=sharing"), overwrite = TRUE)$local_path)
 
+#dados_idese <- read.csv("base_idese22-24.csv", header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE,encoding="latin1")
+dados_idese <- read.csv(drive_download(as_id("https://drive.google.com/file/d/1dMcKOXGFktoGEIlhUJaA7Br8DtRWDEEe/view?usp=sharing"), overwrite = TRUE)$local_path,encoding = "latin1")
+
+#dados_estab <- read.csv("tabela6754-esregs.csv", header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
+dados_estab <- read.csv(drive_download(as_id("https://drive.google.com/file/d/1x2HHHr82AH-IwrTR0nrMFYAL-RfsbVgs/view?usp=sharing"), overwrite = TRUE)$local_path)
 dados_estab<-dados_estab[which(dados_estab$Tipologia=="Agricultura familiar - não"| dados_estab$Tipologia=="Agricultura familiar - sim"),]
 atividades<-sort(unique(dados_estab$Grupos.de.atividade.econômica))
 
@@ -46,6 +59,7 @@ mapeamento_unidades <- dados %>%
   distinct(Produto.Agrícola, Variável, Unidade.de.Medida) %>%
   rename(cultura = Produto.Agrícola)
 
+# Tratamento principal do Dataset Agrícola
 dados_agricolas <- dados %>%
   mutate(Código.do.Município = as.character(Código.do.Município)) %>%
   pivot_wider(
@@ -65,6 +79,7 @@ dados_agricolas <- dados %>%
     Valor_Prod = `Valor da produção`
   )
 
+# Ajuste nos dados do CAF 
 dados_caf_limpo <- dados_caf26 %>%
   mutate(IBGE = as.character(IBGE)) %>%
   rename(
@@ -72,6 +87,7 @@ dados_caf_limpo <- dados_caf26 %>%
     name_muni = MUNICÍPIO
   )
 
+# Ajuste nos dados demográficos 
 dados_demo_limpo <- dados_demo %>%
   mutate(Código.do.Município = as.character(Código.do.Município)) %>%
   rename(
@@ -83,6 +99,7 @@ colnames(dados_demo_limpo)[12]<-"Valores"
 dados_demo_limpo$Valor[which(dados_demo_limpo$Sexo=="Homens")]<--dados_demo_limpo$Valor[which(dados_demo_limpo$Sexo=="Homens")]
 ordem<-rev(unique(dados_demo_limpo$Grupo.de.Idade))
 
+#Ajuste nos dados de estabelecimentos
 dados_estab_limpo<-dados_estab %>%
   mutate(Município..Código. = as.character(Município..Código.)) %>%
   rename(
@@ -90,6 +107,7 @@ dados_estab_limpo<-dados_estab %>%
     name_muni = Município
   )
 
+# Ajuste nos dados do CAD Único 
 dados_cad_limpo <- dados_cad %>%
   mutate(`Cód. IBGE`   = as.character(`Cód. IBGE`)) %>%
   rename(
@@ -106,13 +124,13 @@ dimensao_cad = c(
   "Disponibilidade<br>de Recursos",
   "Condições<br>Habitacionais"
 )
-
+# Listas para a UI
 culturas_disponiveis <- sort(unique(dados_agricolas$cultura))
 cidades_disponiveis <- sort(unique(dados_agricolas$name_muni))
 anos_disponiveis <- sort(unique(dados_agricolas$ano))
 
 # ==============================================================================
-# Interface do Usuário (UI)
+# 2. Interface do Usuário (UI)
 # ==============================================================================
 ui <- page_sidebar(
   title = "Painel Agrícola do Rio Grande do Sul",
@@ -190,7 +208,7 @@ ui <- page_sidebar(
 )
 
 # ==============================================================================
-# Lógica do Servidor (Server)
+# 3. Lógica do Servidor (Server)
 # ==============================================================================
 server <- function(input, output, session) {
   
@@ -227,6 +245,7 @@ server <- function(input, output, session) {
       )
   })
   
+  # GATILHO 1: Clique no mapa
   observeEvent(input$mapa_rs_shape_click, {
     id_clicado <- input$mapa_rs_shape_click$id 
     if (!is.null(id_clicado)) {
@@ -239,6 +258,7 @@ server <- function(input, output, session) {
     }
   })
   
+  # GATILHO 2: Seleção no dropdown de busca de cidades
   observeEvent(input$cidade_selecionada, {
     req(input$cidade_selecionada)
     
@@ -263,6 +283,7 @@ server <- function(input, output, session) {
     }
   })
   
+  # Botão de Reset do Zoom
   observeEvent(input$reset_zoom, {
     bbox_rs <- st_bbox(geo_rs)
     leafletProxy("mapa_rs") %>%
@@ -272,6 +293,7 @@ server <- function(input, output, session) {
       )
   })
   
+  # Renderização do Mapa Leaflet Base
   output$mapa_rs <- renderLeaflet({
     bbox_rs <- st_bbox(geo_rs)
     leaflet() %>%
@@ -282,6 +304,7 @@ server <- function(input, output, session) {
       )
   })
   
+  # Atualização dinâmica das camadas e cores do mapa coroplético
   observeEvent({
     mapa_data()
     cidade_ativa()
@@ -370,7 +393,9 @@ server <- function(input, output, session) {
   output$grafico_area       <- renderPlotly({ criar_grafico_linha(df_temporal(), "Area", "#1F4E79") })
   output$grafico_producao   <- renderPlotly({ criar_grafico_linha(df_temporal(), "Producao", "#1F4E79") })
   output$grafico_valor      <- renderPlotly({ criar_grafico_linha(df_temporal(), "Valor_Prod", "#1F4E79") })
-    
+  
+  #dados CAF filtrados reativamente da base limpa (formato longo)
+  
   dados_filtrados <- reactive({
     req(cidade_ativa())
     dados_caf_limpo %>%
@@ -411,6 +436,7 @@ server <- function(input, output, session) {
     df_plot <- dados_longo()
     req(nrow(df_plot) > 0)
     
+    # 1. Calcula o total absoluto por Sexo e cria a coluna da legenda
     df_plot <- df_plot %>%
       group_by(Sexo) %>%
       mutate(
@@ -421,6 +447,7 @@ server <- function(input, output, session) {
       ) %>%
       ungroup()
     
+    # 2. Mapeia as cores fixas aos novos rótulos dinâmicos
     rotulos_unicos <- unique(df_plot$sexo_legenda)
     cores_piramide <- setNames(
       ifelse(grepl("^Homens", rotulos_unicos), "aquamarine3", "#ff7f50"),#"#00ced1", "#ff7f50"),
@@ -442,6 +469,7 @@ server <- function(input, output, session) {
     ) +
       geom_bar(stat = "identity", width = 0.7) +
       coord_flip() +
+      # Formata os números absolutos no eixo com ponto de milhar
       scale_y_continuous(
         labels = function(x) format(abs(x), big.mark = ".", decimal.mark = ",", scientific = FALSE)
       ) +
@@ -472,12 +500,14 @@ server <- function(input, output, session) {
     df_blocos <- df %>% filter(Categoria_Variavel %in% c("Bloco_Educacao", "Bloco_Saude", "Bloco_Renda"))
     df_geral  <- df %>% filter(Categoria_Variavel == "Idese")
     
+    # Nomes das cores batendo exatamente com Categoria_Variavel
     cores_blocos <- c(
       "Bloco_Educacao" = "#4e79a7",
       "Bloco_Saude"    = "#59a14f",
       "Bloco_Renda"    = "#f28e2b"
     )
     
+    # Nomes bonitos para exibir na legenda e no balão
     nomes_bonitos <- c(
       "Bloco_Educacao" = "Educação",
       "Bloco_Saude"    = "Saúde",
@@ -486,7 +516,8 @@ server <- function(input, output, session) {
     
     p <- plot_ly()
     
-   for (bloco in c("Bloco_Educacao", "Bloco_Saude", "Bloco_Renda")) {
+    # Adiciona as colunas para cada bloco
+    for (bloco in c("Bloco_Educacao", "Bloco_Saude", "Bloco_Renda")) {
       dados_b <- df_blocos %>% filter(Categoria_Variavel == bloco)
       nome_exibicao <- nomes_bonitos[[bloco]]
       
@@ -542,11 +573,13 @@ server <- function(input, output, session) {
             ),
             xaxis = list(title = "")
       )
+    
   }
   
   output$grafico_idese <- renderPlotly({
     req(cidade_ativa())
     
+    # Limpa colunas sem nome e padroniza nomes e tipo numérico da coluna VALOR
     df_limpo <- dados_idese[, !is.na(names(dados_idese)) & names(dados_idese) != ""] %>%
       rename(
         code_muni = COD,
@@ -557,9 +590,11 @@ server <- function(input, output, session) {
         VALOR = suppressWarnings(as.numeric(gsub(",", ".", as.character(VALOR))))
       )
     
-   df_muni <- df_limpo %>%
+    # Filtra dados do município selecionado
+    df_muni <- df_limpo %>%
       filter(code_muni == as.character(cidade_ativa()))
     
+    # Filtra dados do RS (verifique se na sua tabela o RS tem COD == "43" ou NOME == "Rio Grande do Sul")
     df_rs <- df_limpo %>%
       filter(code_muni == "43" | name_muni == "Rio Grande do Sul")
     
@@ -567,7 +602,8 @@ server <- function(input, output, session) {
       need(nrow(df_muni) > 0, "Dados do Idese não disponíveis para este município.")
     )
     
-   titulo_muni <- unique(df_muni$name_muni)[1]
+    # Extrai o texto do nome do município para o título do painel
+    titulo_muni <- unique(df_muni$name_muni)[1]
     
     p_muni <- criar_painel_idese(df_muni, titulo_painel = titulo_muni, mostrar_legenda = TRUE)
     p_rs   <- criar_painel_idese(df_rs,   titulo_painel = "Rio Grande do Sul", mostrar_legenda = FALSE)
@@ -580,6 +616,7 @@ server <- function(input, output, session) {
     ) %>%
       layout(
         barmode = "group",
+        # Aumenta a margem inferior para caber a legenda com folga
         margin = list(t = 50, b = 90, l = 55, r = 15),
         legend = list(
           orientation = "h",
@@ -612,6 +649,7 @@ server <- function(input, output, session) {
       need(nrow(dadosE_filtrados) > 0, "Nenhum dado encontrado para este município.")
     )
     
+    # 1. Calcula totais por Tipologia (títulos das facetas)
     totais_tipologia <- dadosE_filtrados %>%
       group_by(Tipologia) %>%
       summarise(Total = sum(Valor, na.rm = TRUE), .groups = "drop") %>%
@@ -623,6 +661,7 @@ server <- function(input, output, session) {
       )
     novos_titulos <- setNames(totais_tipologia$rotulo_faceta, totais_tipologia$Tipologia)
     
+    # 2. Cria uma coluna própria para a legenda já contendo o total
     dadosE_filtrados <- dadosE_filtrados %>%
       group_by(Grupos.de.atividade.econômica) %>%
       mutate(
@@ -703,6 +742,7 @@ server <- function(input, output, session) {
     req(cidade_ativa())
     dados_cad_limpo %>% filter(grepl("<", Famílias) | is.na(Famílias)) %>% select(name_muni, Famílias, Pessoas)
     
+    # 1. Filtra a linha do município ativo
     dados_mun <- dados_cad_limpo %>% 
       filter(code_muni == cidade_ativa())
     
@@ -714,6 +754,7 @@ server <- function(input, output, session) {
       nome_mun <- cidade_ativa()
     }
     
+    # 2. Extrai os valores de famílias e pessoas (mesmo se não houver IVCAD)
     raw_fam <- if (nrow(dados_mun) > 0) dados_mun %>% pull(Famílias) %>% first() else NA
     raw_pes <- if (nrow(dados_mun) > 0) dados_mun %>% pull(Pessoas) %>% first() else NA
     
@@ -728,8 +769,10 @@ server <- function(input, output, session) {
       linhas_texto <- c(linhas_texto, paste0("<b>", qtd_pessoas, "</b> pessoas Cadastro Único"))
     }
     
+    # Junta as linhas disponíveis com quebra de linha HTML
     texto_lateral <- paste(linhas_texto, collapse = "<br><br>")
     
+    # Monta a anotação da esquerda (será usada tanto no gráfico completo quanto no vazio)
     anotacao_esquerda <- list(
       x = 0,
       y = 0.5,
@@ -743,6 +786,7 @@ server <- function(input, output, session) {
       font = list(size = 14, color = "#2c3e50")
     )
     
+    # 3. Extrai as dimensões do IVCAD
     val_mun <- if (nrow(dados_mun) > 0) {
       dados_mun %>% select(NC, DPI, DCA, TQA, DR, CH) %>% as.numeric()
     } else {
@@ -774,7 +818,8 @@ server <- function(input, output, session) {
       )
     }
     
-     val_est <- dados_cad_limpo %>% 
+    # 5. Caso existam dimensões, segue a montagem normal do gráfico
+    val_est <- dados_cad_limpo %>% 
       filter(code_muni == "43" | name_muni == "RIO GRANDE DO SUL") %>% 
       select(NC, DPI, DCA, TQA, DR, CH) %>% 
       as.numeric()
@@ -898,7 +943,7 @@ server <- function(input, output, session) {
 #==============================================================================
 
 
-Inicialização do Aplicativo
+#4. Inicialização do Aplicativo
 
 
 #==============================================================================
